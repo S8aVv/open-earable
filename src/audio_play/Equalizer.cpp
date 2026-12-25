@@ -46,7 +46,11 @@ void Equalizer::update(int16_t * data, int length) {
 
         //if (abs(0.095 * y[EQ_ORDER]) > (1<<15)-1) Serial.println("Limit!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
 
-        data[n] = constrain(0.095 * 0.8 *y[EQ_ORDER],-1*(1<<15),(1<<15)-1);
+        // single precision on purpose: this runs per sample inside the I2S interrupt
+        float out = (0.095f * 0.8f) * y[EQ_ORDER];
+        if (out > 32767.0f) out = 32767.0f;
+        else if (out < -32768.0f) out = -32768.0f;
+        data[n] = (int16_t)out;
     }
 }
 

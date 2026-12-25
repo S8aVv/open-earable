@@ -1,13 +1,138 @@
 #include "TaskManager.h"
+#include "usb_control/USB_Control.h"
+#include "time_sync/TimeSync_Service.h"
+#include "audio_pdm/PDM_Mic.h"
+#include "audio_pdm/WavRecorder.h"
+#include "smoke_test/SmokeTest_Service.h"
+#include "smoke_test/SineSource.h"
+
+// ---- actions for the USB serial commands (see usb_control/USB_Control.cpp) ----
+bool usb_action_rec(int rate, int gain) {
+    SensorConfigurationPacket c;
+    c.sensorId = PDM_MIC;
+    c.sampleRate = (float)rate;
+    c.latency = (uint32_t)gain | 0xFF00UL;   // one microphone, the other one disabled
+    Recorder::config_callback(&c);
+    return recorder.available();
+}
+
+bool usb_action_play(const char * name) {
+    const size_t len = strlen(name);
+    if (len == 0 || len > MAX_WAV_NAME_LENGTH) return false;
+    WAVConfigurationPacket p;
+    p.mode = 1;
+    p.size = len;
+    memcpy(p.name, name, len);
+    audio_player.ble_configuration(p);
+    return i2s_player.is_running();
+}
+
+void usb_action_stop(bool rec, bool play) {
+    if (rec) {
+        SensorConfigurationPacket c;
+        c.sensorId = PDM_MIC;
+        c.sampleRate = 0;
+        c.latency = 0;
+        Recorder::config_callback(&c);
+    }
+    if (play) audio_player.set_state(STOP);
+}
+
+void usb_action_time(uint64_t utc_ms) {
+    time_sync_service.setUtcMillis(utc_ms);
+}
+
+void usb_action_state(bool & rec, bool & play, int & rate) {
+    rec = recorder.available();
+    play = i2s_player.is_running();
+    rate = pdm_mic.getSampleRate();
+}
+
+// ---- actions for the smoke test (see smoke_test/SmokeTest_Service.cpp) ----
+// The recorder target and the tone source belong to the smoke test and are deleted after use.
+static WavRecorder * smoke_target = NULL;
+static SineSource * smoke_tone = NULL;
+
+bool smoke_action_audio_busy() {
+    return recorder.available() || i2s_player.is_running();
+}
+
+bool smoke_action_rate_valid(int rate) {
+    for (int valid : valid_sample_rates) if (valid == rate) return true;
+    return false;
+}
+
+// 100 kHz recording shares the I2S clock with the playback; at the other rates the microphone has
+// its own hardware and the tone runs at 50 kHz, which is inside the range of the amplifier.
+uint32_t smoke_action_play_rate(int rec_rate) {
+    return rec_rate == 100000 ? 100000 : 50000;
+}
+
+void smoke_action_rec_stop() {
+    if (!smoke_target) return;
+    if (recorder.target == smoke_target) {
+        recorder.stop();
+        recorder.setTarget(NULL);
+    }
+    delete smoke_target;   // exact type, so the missing virtual destructor does not matter
+    smoke_target = NULL;
+}
+
+bool smoke_action_rec_running() {
+    return smoke_target && recorder.target == smoke_target && recorder.available();
+}
+
+// Same steps as Recorder::config_callback with one microphone, but with a fixed file name.
+bool smoke_action_rec_start(const char * path, int rate, int gain) {
+    recorder.stop();
+    audio_player.end();   // a finished playback still holds the I2S peripheral at its own rate
+    smoke_action_rec_stop();
+    recorder.setSampleRate(rate);
+    recorder.setChannels(1);
+    pdm_mic.setGain((int8_t)gain, -1);
+    smoke_target = new WavRecorder(path);   // replaces an existing file
+    recorder.setTarget(smoke_target);
+    recorder.record();
+    return smoke_action_rec_running();
+}
+
+void smoke_action_play_stop() {
+    if (!smoke_tone) return;
+    if (audio_player.source == smoke_tone) {
+        audio_player.end();
+        audio_player.setSource(NULL);
+    }
+    delete smoke_tone;
+    smoke_tone = NULL;
+}
+
+bool smoke_action_play_running() {
+    return smoke_tone && audio_player.source == smoke_tone && i2s_player.is_running();
+}
+
+bool smoke_action_play_start(uint32_t frequency, float amplitude, uint32_t play_rate) {
+    audio_player.end();
+    smoke_action_play_stop();
+    smoke_tone = new SineSource(frequency, amplitude, play_rate);
+    audio_player.setSource(smoke_tone);
+    if (audio_player.begin()) audio_player.play();
+    return smoke_action_play_running();
+}
 
 void TaskManager::update() {
     update_edge_ml();
+
+    usb_control.update();
+    smoke_test_service.update();
+    i2s_player.report_underruns();
+    i2s_player.report_capture_drops();
 
     if (_buffer_flag) return;
     _buffer_flag = true;
 
     const int _min_blocks = 2;
-    const int _max_blocks = 4;
+    // 6 instead of 4: at 100 kHz, playing and recording together need about 4.1 blocks per 50 ms cycle.
+    const int _max_blocks = 6;
     //const float STD = 0.5;
 
     /*Serial.print("Play: ");
@@ -39,6 +164,19 @@ void TaskManager::update() {
         int cont = update_audio(provider, min(blocks,(*provider->stream)->ready()));
         float _time = millis() - start;
         
+        if (cont == 0) {
+            // The chosen side had nothing to do (e.g. playback finished while still recording).
+            // Serve the other side instead of spinning until the time slot is over.
+            Provider * other = NULL;
+            if (provider == audio_player.source) {
+                if (recorder.available()) other = recorder.target;
+            } else if (audio_player.available()) {
+                other = audio_player.source;
+            }
+            if (other) cont = update_audio(other, min(blocks, (*other->stream)->ready()));
+            if (cont == 0) break;
+        }
+
         _blocks_handled += cont;
 
         /*if (cont > 0) {

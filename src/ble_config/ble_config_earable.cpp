@@ -16,6 +16,12 @@ const char * ledSetStatusUuid = "81040e7a-4819-11ee-be56-0242ac120002";
 const char * timeSyncServiceUuid = "a1b2c3d4-1234-5678-abcd-000000000001";
 const char * timeValueUuid = "a1b2c3d4-1234-5678-abcd-000000000002";
 
+// Pre-exam smoke test (docs/smoke-test-protocol.md)
+const char * smokeTestServiceUuid = "a1b2c3d4-1234-5678-abcd-000000000010";
+const char * smokeTestControlUuid = "a1b2c3d4-1234-5678-abcd-000000000011";
+const char * smokeTestStatusUuid = "a1b2c3d4-1234-5678-abcd-000000000012";
+const char * smokeTestDataUuid = "a1b2c3d4-1234-5678-abcd-000000000013";
+
 
 
 

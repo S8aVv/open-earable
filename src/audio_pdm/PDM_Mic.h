@@ -21,10 +21,11 @@ const int valid_sample_rates[] = {
         40000,
         41667,
         50000,
-        62500
+        62500,
+        100000
 };
 
-const int sampleRate_default = 41667;  // 16000 Hz / 41667 Hz / 62500 Hz  // Default
+const int sampleRate_default = 62500;  // 16000 Hz / 41667 Hz / 62500 Hz  // Default
 
 class PDM_Mic : public InputDevice {
 public:
@@ -70,7 +71,7 @@ private:
     int _clkPin = EPIN_PDMCLK; //28
 
     int _channels = 1;
-    int _sampleRate = 16000;
+    int _sampleRate = sampleRate_default;
 
     int8_t _gain_l = DEFAULT_PDM_GAIN;
     int8_t _gain_r = DEFAULT_PDM_GAIN;
@@ -83,6 +84,8 @@ private:
 
     bool _available = false;
     bool _running = false;
+    uint32_t _t_block = 0;       // timer tick at which the block at the write position started
+    bool _i2s_capture = false;   // 100 kHz: captured through I2S instead of the PDM peripheral
 
     bool checkSampleRateValid(int sampleRate);
 };

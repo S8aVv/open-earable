@@ -31,6 +31,7 @@
 #include <sd_logger/SD_Logger.h>
 
 #include <time_sync/TimeSync_Service.h>
+#include <smoke_test/SmokeTest_Service.h>
 
 #include <utility>
 
@@ -89,6 +90,7 @@ public:
         button_service.begin();
         led_service.begin();
         time_sync_service.begin();
+        smoke_test_service.begin();
 
         task_manager.begin();
 

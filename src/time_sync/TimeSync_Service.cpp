@@ -48,6 +48,11 @@ int64_t TimeSync_Service::offsetMillis() const {
     return g_time_offset_ms;
 }
 
+void TimeSync_Service::setUtcMillis(uint64_t utc_ms) {
+    g_time_offset_ms = (int64_t)utc_ms - (int64_t)monotonic_millis64();
+    g_time_synced = true;
+}
+
 void TimeSync_Service::receiveTimeValue(BLEDevice central, BLECharacteristic characteristic) {
     (void)central;
 

@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenEarable 改造记录</title>
+<style>
+:root {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --text: #1d2126;
+  --muted: #5d6670;
+  --line: #d9d6cd;
+  --accent: #0b6b62;
+  --accent-soft: #e2f1ee;
+  --ok: #1f6f3d;
+  --ok-soft: #e1f2e6;
+  --warn: #8a5a00;
+  --warn-soft: #fbf0d4;
+  --bad: #a1262b;
+  --bad-soft: #f9e1e1;
+  --code-bg: #efede6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181b;
+    --surface: #1d2226;
+    --text: #e6e8ea;
+    --muted: #9aa4ad;
+    --line: #333b42;
+    --accent: #5fc9bb;
+    --accent-soft: #17332f;
+    --ok: #7fd49a;
+    --ok-soft: #173224;
+    --warn: #e8bd5c;
+    --warn-soft: #3a2f12;
+    --bad: #f08c8f;
+    --bad-soft: #3b1c1e;
+    --code-bg: #262c31;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181b;
+  --surface: #1d2226;
+  --text: #e6e8ea;
+  --muted: #9aa4ad;
+  --line: #333b42;
+  --accent: #5fc9bb;
+  --accent-soft: #17332f;
+  --ok: #7fd49a;
+  --ok-soft: #173224;
+  --warn: #e8bd5c;
+  --warn-soft: #3a2f12;
+  --bad: #f08c8f;
+  --bad-soft: #3b1c1e;
+  --code-bg: #262c31;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+}
+.page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 16px 80px;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 40px;
+}
+header.top {
+  grid-column: 1 / -1;
+  padding: 48px 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+header.top h1 {
+  margin: 0 0 8px;
+  font-size: 30px;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  text-wrap: balance;
+}
+header.top p { margin: 0; color: var(--muted); max-width: 46em; }
+nav.toc {
+  position: sticky;
+  top: 20px;
+  align-self: start;
+  font-size: 14px;
+  padding-top: 8px;
+}
+nav.toc a {
+  display: block;
+  padding: 5px 10px;
+  color: var(--muted);
+  text-decoration: none;
+  border-left: 2px solid var(--line);
+}
+nav.toc a:hover { color: var(--accent); border-left-color: var(--accent); }
+main { min-width: 0; }
+section { padding-top: 12px; margin-bottom: 44px; }
+h2 {
+  font-size: 22px;
+  margin: 0 0 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.4;
+}
+h3 { font-size: 17px; margin: 26px 0 8px; line-height: 1.5; }
+p { margin: 0 0 12px; max-width: 46em; }
+ul, ol { margin: 0 0 12px; padding-left: 1.4em; max-width: 46em; }
+li { margin-bottom: 4px; }
+a { color: var(--accent); }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background: var(--code-bg);
+  padding: 1px 5px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+pre {
+  background: var(--code-bg);
+  padding: 12px 14px;
+  border-radius: 8px;
+  overflow-x: auto;
+  font-size: 13.5px;
+  line-height: 1.6;
+  margin: 0 0 14px;
+}
+pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+.table-wrap {
+  overflow-x: auto;
+  margin: 0 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td {
+  text-align: left;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+th { font-weight: 600; color: var(--muted); font-size: 13px; white-space: nowrap; }
+tr:last-child td { border-bottom: none; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag {
+  display: inline-block;
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 1px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.bad { background: var(--bad-soft); color: var(--bad); }
+.note {
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  padding: 10px 14px;
+  border-radius: 0 8px 8px 0;
+  margin: 0 0 16px;
+  max-width: 46em;
+}
+.note.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.note p:last-child { margin-bottom: 0; }
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 0 0 18px;
+}
+.summary div {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.summary .k { font-size: 13px; color: var(--muted); }
+.summary .v { font-size: 20px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.summary .d { font-size: 13px; color: var(--muted); line-height: 1.5; }
+footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 820px) {
+  .page { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  nav.toc {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    padding: 14px 0 6px;
+  }
+  nav.toc a { border-left: none; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+  header.top { padding-top: 28px; }
+  header.top h1 { font-size: 25px; }
+}
+@media print {
+  nav.toc { display: none; }
+  .page { display: block; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="top">
+  <h1>OpenEarable 改造记录</h1>
+  <p>OpenEarable v1.3 耳机的固件与网页控制台改造:同采样率的播放与录音、100 kHz 通路、USB 控制、双耳录音同步、低频响应和耳道气密性监测。记录截至 2026 年 12 月 3 日。</p>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <a href="#summary">结论一览</a>
+  <a href="#rates">采样率与硬件限制</a>
+  <a href="#duplex">100 kHz 通路</a>
+  <a href="#usb">USB 控制</a>
+  <a href="#sync">双耳录音同步</a>
+  <a href="#lowfreq">低频与次声波</a>
+  <a href="#seal">耳道气密性监测</a>
+  <a href="#files">改动的文件</a>
+  <a href="#build">编译、烧录、取数据</a>
+  <a href="#pitfalls">踩过的坑</a>
+  <a href="#todo">未完成事项</a>
+</nav>
+
+<main>
+
+<section id="summary">
+  <h2>结论一览</h2>
+  <div class="summary">
+    <div><div class="k">播放与录音同采样率</div><div class="v">50 kHz / 100 kHz</div><div class="d">以 00 结尾、两端都能用的只有这两档</div></div>
+    <div><div class="k">100 kHz 有效带宽</div><div class="v">约 30 kHz</div><div class="d">30 kHz 以内信噪比 75 dB 以上</div></div>
+    <div><div class="k">双耳同步定时精度</div><div class="v">约 0.01 个采样点</div><div class="d">单只耳机实测,双耳对齐尚未验证</div></div>
+    <div><div class="k">录音低频下限</div><div class="v">约 3 Hz</div><div class="d">由麦克风内部高通决定,固件无法改变</div></div>
+  </div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>功能</th><th>状态</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>50 kHz 播放 + 录音</td><td><span class="tag ok">可用</span></td><td>走芯片原有的硬件通路</td></tr>
+      <tr><td>100 kHz 播放 + 录音</td><td><span class="tag ok">已实测</span></td><td>新写的双工通路,见第 3 节</td></tr>
+      <tr><td>62.5 kHz 播放</td><td><span class="tag bad">不可行</span></td><td>功放芯片不支持这个帧率,无声;62.5 kHz 录音正常</td></tr>
+      <tr><td>USB 串口控制</td><td><span class="tag ok">已实测</span></td><td>单只耳机通过</td></tr>
+      <tr><td>同步记录(USB 帧时间戳)</td><td><span class="tag ok">已实测</span></td><td>单只耳机通过</td></tr>
+      <tr><td>双耳对齐脚本</td><td><span class="tag warn">未做</span></td><td>等第二只耳机烧录同版固件后再写</td></tr>
+      <tr><td>dashboard 的 100,000 选项</td><td><span class="tag ok">已上线</span></td><td></td></tr>
+      <tr><td>dashboard 气密性监测</td><td><span class="tag warn">已上线,阈值未定</span></td><td>阈值 30 Pa 是暂定值,缺真机数据</td></tr>
+      <tr><td>dashboard 走 USB 控制</td><td><span class="tag warn">未做</span></td><td>技术上可行(Web Serial)</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="rates">
+  <h2>采样率与硬件限制</h2>
+  <p>主控是 nRF52840,所有音频时钟都从 32 MHz 整数分频得到,所以能用的采样率是离散的。播放和录音各自还受外围芯片限制。</p>
+
+  <h3>播放侧:功放 MAX98357A</h3>
+  <p>功放只接受落在以下四个区间内的帧率,区间之外不出声。这是手册规定的工作范围,不是故障。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>区间</th><th>帧率范围</th><th>涉及的采样率</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td class="num">7.6 – 8.4 kHz</td><td></td></tr>
+      <tr><td>2</td><td class="num">15.2 – 16.8 kHz</td><td>16 kHz</td></tr>
+      <tr><td>3</td><td class="num">30.4 – 50.4 kHz</td><td>44.1、48、50 kHz</td></tr>
+      <tr><td>4</td><td class="num">83.8 – 100.8 kHz</td><td>100 kHz</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>62.5 kHz 和 75 kHz 都落在区间 3 与 4 之间的空档里,所以播放不出声。96 kHz 在区间内,但 32 MHz 分不出这个频率。</p>
+
+  <h3>录音侧:麦克风 Knowles SPH0641LU4H-1</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>时钟范围</th><th>麦克风模式</th></tr></thead>
+    <tbody>
+      <tr><td class="num">≤ 250 kHz</td><td>休眠</td></tr>
+      <tr><td class="num">351 – 815 kHz</td><td>低功耗</td></tr>
+      <tr><td class="num">1.024 – 2.475 MHz</td><td>标准</td></tr>
+      <tr><td class="num">3.072 – 4.8 MHz</td><td>超声</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>芯片的 PDM 硬件模块固定按 64 或 80 倍抽取,因此采样率 = 时钟 ÷ 64 或 ÷ 80。要得到 100 kHz 需要 6.4 MHz 时钟,超出了麦克风的范围(实测无输出)。这是硬件通路到不了 100 kHz 的原因。</p>
+
+  <h3>固件当前支持的采样率</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>方向</th><th>采样率 (Hz)</th></tr></thead>
+    <tbody>
+      <tr><td>录音</td><td>16000、20000、25000、31250、33333、40000、41667、50000、62500、100000</td></tr>
+      <tr><td>播放 WAV</td><td>44100、48000、50000、100000(62500 能解析但功放无声)</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>WAV 文件要求:单声道、16 位。</p>
+</section>
+
+<section id="duplex">
+  <h2>100 kHz 通路</h2>
+  <h3>做法</h3>
+  <p>不用芯片的 PDM 模块,改用 I2S 模块同时完成播放和录音:</p>
+  <ol>
+    <li>I2S 主时钟设为 3.2 MHz(32 MHz ÷ 10),每帧 32 位,帧率正好 100 kHz,功放可以接受。</li>
+    <li>同一个 3.2 MHz 时钟送到麦克风的时钟脚,麦克风工作在超声模式。</li>
+    <li>麦克风的数据线接到 I2S 的输入,每个采样周期收到 32 个原始比特。</li>
+    <li>固件用查表法做 4 阶 sinc 滤波,把 32 个比特换算成一个 16 位采样值,再做 3 点的频响补偿。</li>
+  </ol>
+  <p>播放和录音由同一个时钟驱动,所以两者严格同步,不存在相对漂移。</p>
+
+  <h3>与 50 kHz 通路的差别</h3>
+  <ul>
+    <li>100 kHz 播放时跳过均衡器,只乘一个固定增益。原因是 CPU 不够,且均衡器系数不是按 100 kHz 设计的。</li>
+    <li>麦克风增益沿用 dashboard 的设置,40 对应 0 dB。</li>
+    <li>没有去直流滤波(2026-11-30 删除,见第 6 节)。</li>
+  </ul>
+
+  <h3>实测指标</h3>
+  <p>增益 0 dB,播放扫频和 1 kHz 单音,耳机自录。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>项目</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>信噪比,1 – 10 kHz</td><td class="num">80 – 87 dB</td></tr>
+      <tr><td>信噪比,10 – 30 kHz</td><td class="num">约 75 dB</td></tr>
+      <tr><td>信噪比,30 – 40 kHz</td><td class="num">49 dB</td></tr>
+      <tr><td>信噪比,40 – 45 kHz</td><td class="num">17 dB</td></tr>
+      <tr><td>1 kHz 总谐波失真</td><td class="num">0.63 %(−44 dB),以二次谐波为主</td></tr>
+      <tr><td>二次谐波,500 Hz – 8 kHz</td><td class="num">−48 至 −56 dB</td></tr>
+      <tr><td>中断占用 CPU</td><td class="num">28 – 32 %</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="note warn"><p>失真和信噪比包含了扬声器、耳道和麦克风的共同影响,不是单独某个器件的指标。</p></div>
+
+  <h3>已知问题</h3>
+  <ul>
+    <li>播放开头约 160 毫秒是静音(播放缓冲还没填满)。</li>
+    <li>SD 卡偶尔写入卡顿,一次会丢 1 个数据块(3072 个采样点,约 31 毫秒),同时播放短暂断音。13 秒的测试里出现过 2 次。</li>
+    <li>固件每秒从串口输出一行状态,用于观察丢块和 CPU 占用,还没有去掉。</li>
+  </ul>
+</section>
+
+<section id="usb">
+  <h2>USB 控制</h2>
+  <p>耳机用 USB 接到电脑后是一个串口,固件接受文本命令。蓝牙控制照常保留,两者可以并存。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>命令</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td><code>rec &lt;采样率&gt; [增益]</code></td><td>开始录音。增益 0 – 80 对应 −20 至 +20 dB,默认 40(0 dB)</td></tr>
+      <tr><td><code>play &lt;文件名&gt;</code></td><td>播放 SD 卡上的 WAV</td></tr>
+      <tr><td><code>stoprec</code> / <code>stopplay</code> / <code>stop</code></td><td>停止录音 / 停止播放 / 全部停止</td></tr>
+      <tr><td><code>time &lt;毫秒时间戳&gt;</code></td><td>设置录音文件名中使用的时间</td></tr>
+      <tr><td><code>sync on</code> / <code>sync off</code></td><td>开关同步记录</td></tr>
+      <tr><td><code>status</code></td><td>查询状态</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>电脑端脚本</h3>
+  <p><code>tools/earable_usb.py</code> 会找到所有接在 USB 上的耳机并同时发命令,需要先安装 <code>pyserial</code>。</p>
+<pre><code># 列出已连接的耳机
+python tools/earable_usb.py list
+
+# 给所有耳机发一条命令
+python tools/earable_usb.py cmd "status"
+
+# 录音 + 播放:先录 1.5 秒,开始播放,再录 12 秒后停止
+python tools/earable_usb.py run --rate 100000 --play test_sweep_100000.wav --seconds 12</code></pre>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>run 的参数</th><th>默认</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td><code>--rate</code></td><td class="num">100000</td><td>采样率</td></tr>
+      <tr><td><code>--gain</code></td><td class="num">40</td><td>麦克风增益,40 为 0 dB</td></tr>
+      <tr><td><code>--play</code></td><td>无</td><td>要播放的文件名;不写就只录音</td></tr>
+      <tr><td><code>--play-on</code></td><td>all</td><td>哪只耳机播放:<code>all</code>、<code>none</code> 或序号</td></tr>
+      <tr><td><code>--pre</code></td><td class="num">1.5</td><td>开始播放前先录多少秒</td></tr>
+      <tr><td><code>--seconds</code></td><td class="num">10</td><td>开始播放后再录多少秒</td></tr>
+      <tr><td><code>--out</code></td><td>sessions</td><td>日志目录,每只耳机一个 <code>devN.log</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>限制:一个串口同一时间只能被一个程序打开;录音文件仍然存在 SD 卡上,要拔卡读取;IMU、气压计、按钮、LED 目前只能走蓝牙。</p>
+</section>
+
+<section id="sync">
+  <h2>双耳录音同步</h2>
+  <h3>原理</h3>
+  <p>两只耳机各有自己的晶振,采样率会有百万分之几的差别,录音开始的时刻也不同。同步不靠让它们同时开始,而是给每只耳机的录音打上共同的时间标记,事后对齐。</p>
+  <ol>
+    <li>两只耳机接在同一个 USB 集线器上。集线器每 1 毫秒向所有设备广播一个带编号的帧信号,两只耳机收到的是同一个信号。</li>
+    <li>耳机里一个 16 MHz 的硬件定时器同时记录两件事:每个 USB 帧到达的时刻,以及每个录音数据块开始的时刻。两者由硬件直接捕获,不经过软件,所以没有软件延迟带来的抖动。</li>
+    <li>每录完一个数据块,耳机从串口输出一行记录:块编号、块开始时刻、最近的 USB 帧编号和它的到达时刻。</li>
+    <li>事后根据这些记录,把两只耳机的每个采样点都换算到 USB 帧的时间轴上,再重采样对齐。</li>
+  </ol>
+  <p>串口输出的格式:</p>
+<pre><code>SYNCINFO rate=100000 block_samples=3072 ticks_per_sample=16000000/100000
+Y &lt;文件内块编号&gt; &lt;块开始时刻&gt; &lt;USB帧编号&gt; &lt;帧到达时刻&gt;</code></pre>
+
+  <h3>单只耳机实测</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>项目</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>USB 帧间隔</td><td class="num">16000.026 个计数(理论 16000),抖动约 ±2 个计数</td></tr>
+      <tr><td>换算出的实际采样率</td><td class="num">100000.16 Hz(相对电脑的 USB 时钟)</td></tr>
+      <tr><td>拟合残差</td><td class="num">最大 0.006 个采样点</td></tr>
+      <tr><td>收到的记录</td><td class="num">430 条,块编号连续</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>丢块在记录里表现为相邻两块的时间间隔翻倍,位置可以精确定位,对齐时在那里补零即可。</li>
+    <li>约 430 条里有 1 条的帧编号差 1(读编号和读时刻不是同一瞬间),对齐时做拟合剔除即可。</li>
+  </ul>
+
+  <h3>还没验证的</h3>
+  <ul>
+    <li>记录里的块编号与录音文件中的位置是否严格对应。</li>
+    <li>两只耳机之间对齐后的实际误差。验证方法:两只并排录同一段扫频,对齐后做互相关,峰值应在 0 且不随时间漂移。</li>
+    <li>50 kHz 通路的同步记录(代码已接上,没测)。</li>
+  </ul>
+</section>
+
+<section id="lowfreq">
+  <h2>低频与次声波</h2>
+  <h3>各环节有没有高通</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>环节</th><th>是否有高通</th><th>依据</th></tr></thead>
+    <tbody>
+      <tr><td>麦克风内部</td><td><span class="tag bad">有,约 3 Hz</span></td><td>录音开头的直流跳变在 0.15 秒内衰减并反向过冲;固件里没有任何高通时依然如此</td></tr>
+      <tr><td>100 kHz 录音固件</td><td><span class="tag ok">无</span></td><td>原有一个约 4 Hz 的去直流滤波,已删除</td></tr>
+      <tr><td>50 kHz 等录音固件</td><td><span class="tag ok">无</span></td><td>数据从硬件出来直接写卡</td></tr>
+      <tr><td>播放均衡器</td><td><span class="tag ok">无</span></td><td>直流到 200 Hz 平坦(−2.4 dB),往高频逐渐衰减,20 kHz 约 −30 dB</td></tr>
+      <tr><td>功放 MAX98357A</td><td><span class="tag ok">手册未列</span></td><td>手册只列了低通滤波器</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>删除软件高通后的实测</h3>
+  <ul>
+    <li>整段录音平均值 −2.6,基本没有直流偏置,削波余量不受影响。</li>
+    <li>录音开头 50 毫秒平均值约 1100,0.15 秒时过零并反向到约 −100,之后约 10 秒缓慢回到 0 附近。</li>
+  </ul>
+
+  <h3>使用上的含义</h3>
+  <ul>
+    <li>5 Hz 以上:固件不再额外削弱。</li>
+    <li>3 Hz 以下:被麦克风自身削弱,固件无能为力,更低的频率要靠气压计。</li>
+    <li>分析次声波时建议丢掉录音开头 1 – 2 秒。</li>
+    <li>扬声器在低频能发出多大声压,取决于耳道是否密闭,手册和代码都给不出,只能实测。</li>
+  </ul>
+  <div class="note warn"><p>麦克风手册只给了 100 Hz – 10 kHz 的频响(100 Hz 处 −0.8 dB)。3 – 100 Hz 之间的声学灵敏度没有数据,目前是未知的。</p></div>
+</section>
+
+<section id="seal">
+  <h2>耳道气密性监测</h2>
+  <p>在 dashboard 的 Sensor Control 卡片下方,用耳道内的气压计(BMP280,通过蓝牙传到网页)判断。固件没有改动。</p>
+
+  <h3>当前规则</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>情况</th><th>显示</th></tr></thead>
+    <tbody>
+      <tr><td>气压计开始有数据后的第 1 秒</td><td>正在取基线…</td></tr>
+      <tr><td>气压在基线附近,还没按压过</td><td>气压稳定(提示轻按耳机确认)</td></tr>
+      <tr><td>气压高于基线超过阈值</td><td>气密良好,并显示上升了多少</td></tr>
+      <tr><td>按压松开</td><td>等 1.5 秒后自动重新取基线</td></tr>
+      <tr><td>气压稳定,且按压确认过</td><td>气密良好(已确认密闭)</td></tr>
+      <tr><td>气压低于基线超过阈值,持续 0.3 秒以上</td><td>可能已松动,请重新佩戴</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>点 Start Recording 或"重新取基线"按钮时会重新取基线。阈值默认 30 Pa,可在面板上修改,浏览器会记住。</p>
+
+  <h3>依据</h3>
+  <ul>
+    <li>实测:用手按压耳机时,耳道气压上升了 2460 Pa,松开后停在基线下方约 61 Pa。只有密闭的腔体才憋得住压力,所以气压上升是密闭的直接证据。</li>
+    <li>实测:安静佩戴时气压波动只有 1.6 – 2.7 Pa,和传感器噪声差不多。所以"有波动才算气密"的判断不成立,已废弃。</li>
+  </ul>
+
+  <h3>局限</h3>
+  <ul>
+    <li>"气压稳定"在耳机放桌上或没塞紧时也成立。要确认密闭,需要轻按一下看气压是否上升。</li>
+    <li>"气压下降等于松动"是推断(耳机外移使耳道容积变大),尚未实测。</li>
+    <li>高度每变化 1 米气压变化约 12 Pa,站起坐下、上下楼可能引起误判。</li>
+    <li>还没有和录音按钮联动,只提示,不阻止开始录音。</li>
+    <li>录音时同时开气压计是否会增加丢块,没有测过。</li>
+  </ul>
+</section>
+
+<section id="files">
+  <h2>改动的文件</h2>
+  <h3>固件仓库 open-earable</h3>
+  <div class="note warn"><p>以下改动全部没有提交到 git,只存在于工作目录里。</p></div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件</th><th>改动</th></tr></thead>
+    <tbody>
+      <tr><td><code>src/audio_play/I2S_Player.cpp</code>、<code>.h</code></td><td>100 kHz 双工通路;62.5 kHz 等时钟配置;把中断里的串口打印移到主循环</td></tr>
+      <tr><td><code>src/audio_pdm/PDM_Mic.cpp</code>、<code>.h</code></td><td>采样率列表加入 100000;100 kHz 时转到双工通路;同步记录的挂钩</td></tr>
+      <tr><td><code>src/audio_pdm/pdm_fir_tables.h</code>(新)</td><td>sinc 滤波的查找表</td></tr>
+      <tr><td><code>src/audio_play/WavPlayer.cpp</code></td><td>接受 50000、62500、100000 的 WAV</td></tr>
+      <tr><td><code>src/audio_play/Equalizer.cpp</code></td><td>输出级改为单精度浮点,减少中断里的计算量</td></tr>
+      <tr><td><code>src/task_manager/TaskManager.cpp</code></td><td>调度改进;每轮最多处理 6 个音频块;USB 命令的具体动作</td></tr>
+      <tr><td><code>src/usb_control/</code>(新)</td><td>USB 串口命令解析和同步记录</td></tr>
+      <tr><td><code>src/time_sync/TimeSync_Service.cpp</code>、<code>.h</code></td><td>增加通过 USB 设置时间的接口</td></tr>
+      <tr><td><code>tools/earable_usb.py</code>(新)</td><td>电脑端控制脚本</td></tr>
+      <tr><td><code>resources/</code> 下的 WAV(新)</td><td>测试音频:50 k、62.5 k、100 k 扫频,100 k 的 30 kHz 连续波</td></tr>
+      <tr><td><code>README.md</code></td><td>更新了 WAV 采样率说明</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>网页仓库 dashboard</h3>
+  <p>已提交并推送,线上地址 <a href="https://s8avv.github.io/dashboard/">s8avv.github.io/dashboard</a>。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件</th><th>改动</th></tr></thead>
+    <tbody>
+      <tr><td><code>index.html</code></td><td>麦克风采样率增加 100,000 选项;增加"耳道气密性"面板</td></tr>
+      <tr><td><code>assets/js/SealMonitor.js</code>(新)</td><td>气密性判断逻辑</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="build">
+  <h2>编译、烧录、取数据</h2>
+  <h3>编译和烧录</h3>
+  <p>用 PlatformIO。工程在 <code>~/Downloads/open-earable-PlatformIO-main</code>,它的 <code>platformio.ini</code> 通过符号链接引用本地固件仓库,所以改了仓库里的代码直接重新编译即可。</p>
+<pre><code># 编译
+~/.platformio/penv/bin/pio run -d ~/Downloads/open-earable-PlatformIO-main
+
+# 编译并烧录(耳机需用 USB 连接)
+~/.platformio/penv/bin/pio run -d ~/Downloads/open-earable-PlatformIO-main -t upload</code></pre>
+  <p>烧录失败或板子无响应时,快速双击复位键进入下载模式,再重新烧录。这台 Mac 是 Apple 芯片,工具链需要 Rosetta。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>资源</th><th>当前占用</th></tr></thead>
+    <tbody>
+      <tr><td>静态内存</td><td class="num">185296 字节,70.7 %</td></tr>
+      <tr><td>程序空间</td><td class="num">798480 字节,81.2 %</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>从 SD 卡取录音</h3>
+  <p>卡上碎片不多时可以直接拷贝文件。如果拷出的录音里出现整块(32768 字节)的错误数据,是这台 Mac 读卡的问题,见下一节,此时改用原始镜像:</p>
+<pre><code># 先确认卡的设备号
+diskutil list external
+
+# 导出镜像(把 rdisk4s1 换成实际的设备号)
+sudo dd if=/dev/rdisk4s1 of=recovered_recordings/sd_meta.bin bs=1m count=1024</code></pre>
+  <p>然后用脚本按文件分配表从镜像里把文件取出来。</p>
+</section>
+
+<section id="pitfalls">
+  <h2>踩过的坑</h2>
+  <h3>内存非常紧张</h3>
+  <p>固件启动时需要约 75 KB 的堆空间。静态内存多占 6 KB 就会启动后卡死,多占 16 KB 直接无法启动。新增代码要注意:</p>
+  <ul>
+    <li>不要新开大数组。100 kHz 通路的收发缓冲复用了已有的 4 KB 静音块。</li>
+    <li>固件里几个头文件定义了常量表,每多一个源文件引用它们,就多占约 1.3 KB 内存。USB 控制模块为此只引用最基本的头文件。</li>
+  </ul>
+
+  <h3>中断里不能打印串口</h3>
+  <p>在中断处理函数里调用 <code>Serial.print</code>,只要电脑上开着串口监视器,就会阻塞并让固件卡死。表现是蓝牙连接约 5 秒后断开。所有打印都必须放在主循环里。</p>
+
+  <h3>这台 Mac 会读错 SD 卡上的碎片文件</h3>
+  <p>macOS 27.0.1 读这张 exFAT 卡上不连续存放的文件时,会在跳转处返回 2 个簇之前的数据,拷出的录音里出现整块的错误内容。卡上的数据本身是对的。这曾被误判为固件丢数据。刚格式化的卡不受影响。</p>
+
+  <h3>62.5 kHz 播放无声不是固件问题</h3>
+  <p>功放的帧率范围里没有 62.5 kHz。55.5 kHz 和 66.7 kHz 能出声是因为处在容差边缘,并不代表支持。</p>
+
+  <h3>浏览器缓存</h3>
+  <p>GitHub Pages 让浏览器缓存页面 10 分钟。推送后看到的仍是旧版时,用 Cmd+Shift+R 强制刷新。</p>
+
+  <h3>推送需要本人操作</h3>
+  <p>这台机器的命令行没有保存 GitHub 凭据,dashboard 的提交可以代做,推送要自己执行 <code>git push origin main</code>。</p>
+</section>
+
+<section id="todo">
+  <h2>未完成事项</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>事项</th><th>需要什么</th></tr></thead>
+    <tbody>
+      <tr><td>第二只耳机烧录同版固件</td><td>把它用 USB 接上</td></tr>
+      <tr><td>双耳对齐脚本与验证</td><td>两只耳机接同一集线器,并排录同一段扫频</td></tr>
+      <tr><td>气密性阈值</td><td>真机数据:戴松时按压的气压上升值;把耳机拨松时的气压下降值</td></tr>
+      <tr><td>气密性与录音按钮联动</td><td>阈值确定之后</td></tr>
+      <tr><td>30 kHz 连续波底噪测试</td><td>把 <code>resources/cw_30k_100000.wav</code> 拷到卡上,对着固定的硬平面录音,记下距离</td></tr>
+      <tr><td>dashboard 走 USB 控制</td><td>决定是否要做</td></tr>
+      <tr><td>去掉每秒一行的调试输出</td><td>决定是否要去掉</td></tr>
+      <tr><td>固件改动提交到 git</td><td>决定何时提交</td></tr>
+      <tr><td>50 kHz 通路回归测试</td><td>均衡器和调度改动之后没有重新测过</td></tr>
+      <tr><td>SD 卡写入卡顿导致的丢块</td><td>尚未解决</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<footer>
+  数据来源:本项目的实测录音与串口日志,以及 MAX98357A、SPH0641LU4H-1 的手册。标为"推断"或"未验证"的内容没有实测支持。
+</footer>
+
+</main>
+</div>
+</body>
+</html>

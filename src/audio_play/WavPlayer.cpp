@@ -95,10 +95,11 @@ bool WavPlayer::check_format() {
     }
 
     //if (info.sampleRate != PLAYER_FORMAT.sampleRate) {
-    if (info.sampleRate != 44100 && info.sampleRate != 48000 && info.sampleRate != 50000 && info.sampleRate != 62500) {
-        Serial.print("Error: The Audio Player requires the sample rate to be ");
-        Serial.print(PLAYER_FORMAT.sampleRate);
-        Serial.println("Hz!");
+    // 62500 is accepted, but the speaker amplifier is silent at that rate (see I2S_Player::setSampleRate).
+    if (info.sampleRate != 44100 && info.sampleRate != 48000 && info.sampleRate != 50000 && info.sampleRate != 62500 && info.sampleRate != 100000) {
+        Serial.print("Error: Unsupported WAV sample rate ");
+        Serial.print(info.sampleRate);
+        Serial.println("Hz! Supported: 44100, 48000, 50000 (recommended, matches the microphone), 62500 (silent: outside the amplifier range), 100000 (experimental).");
         return false;
     }
 

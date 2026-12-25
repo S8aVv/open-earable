@@ -19,6 +19,9 @@ public:
     // Offset in milliseconds: host_utc_ms - device_millis64.
     int64_t offsetMillis() const;
 
+    // Set the clock from somewhere other than BLE (e.g. the USB serial "time" command).
+    void setUtcMillis(uint64_t utc_ms);
+
 private:
     BLEService * _service{};
     BLECharacteristic * _timeValueC{};

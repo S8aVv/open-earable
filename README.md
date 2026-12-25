@@ -271,7 +271,7 @@ The file on the SD Card has to be in the format:
 - File type: WAV
 - Format tag: PCM
 - Number of Channels: 1 (Mono)
-- Sample rate: 44100
+- Sample rate: 50000 (recommended: highest rate that the speaker amplifier supports and that is identical to a microphone sample rate), 48000 or 44100. 62500 is accepted by the firmware but the speaker stays silent: the MAX98357A amplifier only specifies LRCLK ranges of 7.6-8.4, 15.2-16.8, 30.4-50.4 and 83.8-100.8 kHz.
 - Bits per Sample: 16
 
 ##### Constant Tone

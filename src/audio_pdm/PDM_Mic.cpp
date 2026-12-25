@@ -1,5 +1,7 @@
 #include "PDM_mic.h"
 #include "utils/BufferedOutputStream.h"
+#include "audio_play/I2S_Player.h"
+#include "usb_control/USB_Control.h"
 
 #if defined(ARDUINO_ARCH_NRF52840)
 
@@ -33,6 +35,21 @@ bool PDM_Mic::consume() {
 
 bool PDM_Mic::begin() {
     if (_available) return true;
+
+    if (_sampleRate == 100000) {
+        // EXPERIMENTAL: 100 kHz is captured through the I2S peripheral with software decimation
+        // (see I2S_Player.cpp). The PDM peripheral is not used and only one microphone is supported.
+        if (_channels != 1) {
+            Serial.println("Error: 100 kHz recording supports one microphone only.");
+            return false;
+        }
+        stream->buffer.reset();
+        i2s_player.capture_set_gain(_gain_l >= 0 ? _gain_l : _gain_r);
+        _i2s_capture = i2s_player.capture_begin(stream);
+        _available = _i2s_capture;
+        return _available;
+    }
+    _i2s_capture = false;
     // Enable high frequency oscillator if not already enabled
     if (NRF_CLOCK->EVENTS_HFCLKSTARTED == 0) {
         NRF_CLOCK->TASKS_HFCLKSTART = 1;
@@ -156,8 +173,15 @@ bool PDM_Mic::available() {
 void PDM_Mic::start() {
     if (!_available || _running) return;
 
+    if (_i2s_capture) {
+        _running = i2s_player.capture_start();
+        return;
+    }
+
     _first = true;
     _running = true;
+    usb_control.recording_started(&NRF_PDM->EVENTS_STARTED, _sampleRate,
+                                  stream->buffer.getBlockSize() / sizeof(int16_t) / _channels);
     
     // enable and trigger start task
     nrf_pdm_enable();
@@ -167,12 +191,25 @@ void PDM_Mic::start() {
 
 void PDM_Mic::stop() {
     if (!_available || !_running) return;
+    if (_i2s_capture) {
+        i2s_player.capture_end();
+        _running = false;
+        return;
+    }
     nrf_pdm_task_trigger(NRF_PDM_TASK_STOP);
     _running = false;
 }
 
 void PDM_Mic::end() {
     //if (_running) stop();
+
+    if (_i2s_capture) {
+        i2s_player.capture_end();
+        _i2s_capture = false;
+        _available = false;
+        _running = false;
+        return;
+    }
 
     // disable PDM and IRQ
     nrf_pdm_disable();
@@ -212,6 +249,11 @@ int PDM_Mic::setSampleRate(int sampleRate) {
 void PDM_Mic::setGain(int8_t gain_left, int8_t gain_right) {
     _gain_l = gain_left;
     _gain_r = gain_right;
+
+    if (_i2s_capture || _sampleRate == 100000) {
+        i2s_player.capture_set_gain(_gain_l >= 0 ? _gain_l : _gain_r);
+        return;
+    }
     
     if (_available) {
         if (_channels == 1 && _gain_l < 0) {
@@ -235,13 +277,19 @@ int PDM_Mic::getChannels() {
 void PDM_Mic::IrqHandler(bool halftranfer) {
     if (nrf_pdm_event_check(NRF_PDM_EVENT_STARTED)) {
         nrf_pdm_event_clear(NRF_PDM_EVENT_STARTED);
+        // Tick at which the buffer that starts filling now began (latched in hardware).
+        const uint32_t t_now = usb_control.block_event_ticks();
         if (stream->remaining() > 0) {
 
             if (!_first) {
                 consume();
+                // the block just completed is the one at the old write position; it started at _t_block
+                usb_control.block_committed(_t_block);
             } else {
                 _first = false;
             }
+            // the block at the new write position is filled from now on
+            _t_block = t_now;
 
             // switch to the next buffer
             nrf_pdm_buffer_set((uint32_t*)stream->buffer.getWritePointer(1), stream->buffer.getBlockSize() / (sizeof(int16_t) * 1));

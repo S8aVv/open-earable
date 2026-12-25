@@ -52,6 +52,16 @@ public:
 
     void i2s_interrupt();
 
+    // Print pending underrun messages; call from the main loop only.
+    void report_underruns();
+    void report_capture_drops();
+
+    // EXPERIMENTAL 100 kHz duplex mode: the microphone is captured through I2S (see I2S_Player.cpp)
+    bool capture_begin(BufferedStream * mic_stream);
+    bool capture_start();
+    void capture_end();
+    void capture_set_gain(int pdm_gain);
+
 private:
     int _sckPin = EPIN_BCLK;    //23  P0_16
     int _lrckPin = EPIN_LRCLK;  //13  P0_13
@@ -62,12 +72,19 @@ private:
 
     bool consume() override;
 
+    bool duplex_engine_start();
+    void duplex_engine_stop();
+    void duplex_interrupt();
+    void duplex_interrupt_body();
+    void duplex_fill_tx(uint32_t * buf);
+    void duplex_process_rx(const uint32_t * buf, uint32_t t_start);
+
     bool use_eq = false;
 
     //int sample_rate = 44100;
     //clock_ratio clock = {NRF_I2S_MCK_32MDIV23, NRF_I2S_RATIO_32X};
     int sample_rate = 62500;
-    clock_ratio clock = {NRF_I2S_MCK_32MDIV4, NRF_I2S_RATIO_128X};
+    clock_ratio clock = {NRF_I2S_MCK_32MDIV8, NRF_I2S_RATIO_64X};
 };
 
 extern I2S_Player i2s_player;

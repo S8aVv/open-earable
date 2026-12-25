@@ -17,5 +17,11 @@ extern const char * ledSetStatusUuid;
 extern const char * timeSyncServiceUuid;
 extern const char * timeValueUuid;
 
+// Pre-exam smoke test (docs/smoke-test-protocol.md)
+extern const char * smokeTestServiceUuid;
+extern const char * smokeTestControlUuid;
+extern const char * smokeTestStatusUuid;
+extern const char * smokeTestDataUuid;
+
 
 #endif //OPEN_EARABLE_BLE_CONFIG_EARABLE_H
