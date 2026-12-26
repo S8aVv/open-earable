@@ -110,10 +110,11 @@ bool smoke_action_play_running() {
     return smoke_tone && audio_player.source == smoke_tone && i2s_player.is_running();
 }
 
-bool smoke_action_play_start(uint32_t frequency, float amplitude, uint32_t play_rate) {
+// frequency 0 = chirp of duration_ms; a tone plays until it is stopped
+bool smoke_action_play_start(uint32_t frequency, float amplitude, uint32_t play_rate, uint32_t duration_ms) {
     audio_player.end();
     smoke_action_play_stop();
-    smoke_tone = new SineSource(frequency, amplitude, play_rate);
+    smoke_tone = new SineSource(frequency, amplitude, play_rate, duration_ms);
     audio_player.setSource(smoke_tone);
     if (audio_player.begin()) audio_player.play();
     return smoke_action_play_running();

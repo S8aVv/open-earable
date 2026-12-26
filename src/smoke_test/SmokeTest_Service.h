@@ -6,6 +6,11 @@
 
 #include <stdint.h>
 
+// Phase of the test chirp (20 -> 28 -> 38 -> 50 Hz, see docs/smoke-test-protocol.md) at a sample of a
+// chirp of `length` samples, as a fraction of a turn: 2^32 = one turn. Used by the playback and the
+// analysis, so both follow the same law.
+uint32_t smoke_chirp_phase(uint32_t sample, uint32_t length, uint32_t rate);
+
 /*
  * Pre-exam smoke test over BLE: speaker + microphone loopback, SD card write/read back check,
  * and transfer of the test recording. Protocol: docs/smoke-test-protocol.md
@@ -42,6 +47,16 @@ private:
         uint16_t peak;
     };
 
+    // Chirp mode: a part of the recording, cut into segments of equal length. The result is the
+    // median of the segment amplitudes, so a short noise does not count. The sections do not overlap, so one set of running sums is enough.
+    enum { SEC_SILENT, SEC_LOW, SEC_MID, SEC_HIGH, SECTIONS };
+    static const uint8_t MAX_SEGMENTS = 10;
+    struct Section {
+        uint32_t from, seg_len;     // samples in the file
+        uint8_t segments, done;
+        float amp[MAX_SEGMENTS];    // ascending
+    };
+
     // A lost connection, times in ms before it was lost.
     struct Lost {
         uint32_t pos, packets, since_start, since_sent, since_done;
@@ -64,6 +79,9 @@ private:
     bool check_step();
     void check_finish();
     void accumulate(Window & w, const int16_t * data, uint32_t count, uint32_t index);
+    void set_section(Section & sec, uint32_t from_ms, uint32_t to_ms);
+    static uint16_t median(const Section & sec);
+    void accumulate_chirp(const int16_t * data, uint32_t count, uint32_t index);
 
     uint8_t open_file();
     void crc_step();
@@ -106,7 +124,7 @@ private:
 
     // loopback test
     uint32_t _rate = 0;
-    uint32_t _tone = 0;
+    uint32_t _tone = 0;             // Hz, 0 = chirp
     uint16_t _silence_ms = 0;
     uint16_t _tone_ms = 0;
     uint8_t _amplitude = 0;
@@ -119,6 +137,8 @@ private:
     uint32_t _data_end = 0;         // file position where the readable data ends
     Window _silent;
     Window _loud;
+    Section _sec[SECTIONS];
+    struct { int64_t sum; float re, im, cos_sum, sin_sum; } _seg;   // the segment being read
 
     // transfer
     uint8_t _payload = 0;

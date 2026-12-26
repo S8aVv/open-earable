@@ -15,7 +15,7 @@ bool smoke_action_rec_start(const char * path, int rate, int gain);
 bool smoke_action_rec_running();
 void smoke_action_rec_stop();
 uint32_t smoke_action_play_rate(int rec_rate);
-bool smoke_action_play_start(uint32_t frequency, float amplitude, uint32_t play_rate);
+bool smoke_action_play_start(uint32_t frequency, float amplitude, uint32_t play_rate, uint32_t duration_ms);
 bool smoke_action_play_running();
 void smoke_action_play_stop();
 
@@ -34,20 +34,41 @@ enum Error : uint8_t { ERR_NONE, ERR_BUSY, ERR_CARD, ERR_NOT_FOUND, ERR_RECORDER
 enum Reason : uint8_t { READ_COMPLETE, READ_ABORTED, READ_FAILED, READ_LOST /* only for the diagnostics */ };
 
 const uint32_t DEFAULT_RATE = 50000;
-const uint16_t DEFAULT_TONE_HZ = 1000;
 const uint16_t DEFAULT_SILENCE_MS = 500;
 const uint16_t DEFAULT_TONE_MS = 1500;
+const uint16_t DEFAULT_CHIRP_MS = 3000;
+const uint16_t DEFAULT_CHIRP_SILENCE_MS = 1000;
 const uint8_t DEFAULT_GAIN = 40;
 // Measured with the speaker next to the microphone, 1 kHz, gain 40: at 50 kHz playback the recording
 // clips from about 10 % and reaches half of full scale at 5 %. The 100 kHz path has no equalizer
 // and is about 7 times quieter.
 const uint8_t DEFAULT_AMPLITUDE = 5;
 const uint8_t DEFAULT_AMPLITUDE_100K = 20;
+const uint8_t DEFAULT_AMPLITUDE_CHIRP = 50;
 
 const uint32_t SKIP_SILENCE_MS = 150;
 const uint32_t SKIP_TONE_MS = 250;
 const uint16_t MIN_SILENCE_MS = 300;   // leaves at least 100 ms to measure at every rate
 const uint16_t MIN_TONE_MS = 400;
+const uint16_t MIN_CHIRP_MS = 1500;
+const uint16_t MIN_CHIRP_SILENCE_MS = 500;
+const uint32_t SKIP_CHIRP_SILENCE_MS = 250;   // the microphone needs longer to settle at 30 Hz
+
+// Chirp analysis: segments of about SEGMENT_MS, GUARD_MS left out at both ends of every section of
+// the sweep (the sound arrives 20 to 35 ms late), and the frequency used in the silent part.
+const uint32_t SEGMENT_MS = 200;
+const uint32_t GUARD_MS = 50;
+const uint32_t SILENT_REF_HZ = 33;
+const uint32_t PLAY_BLOCK_SAMPLES = 2048;   // the chirp starts after one block of zeros (SineSource.h)
+const uint32_t CHIRP_TAIL_MS = 50;     // playback goes on (with zeros) so that the end is not cut off
+
+// "Detected", tone: at least MIN_AMPLITUDE and MIN_RATIO times the silent part.
+const uint16_t MIN_AMPLITUDE = 30;
+const uint32_t MIN_RATIO = 10;
+// The same for the chirp. Measured in open air at the default amplitude and 50 kHz playback: about 40,
+// without a signal 1 to 6.
+const uint16_t MIN_CHIRP_AMPLITUDE = 15;
+const uint32_t MIN_CHIRP_RATIO = 2;
 
 // One microphone block is 6144 bytes (pdm_b_size). WavRecorder drops the first block, so the file
 // begins one block after the recording. The tone is started when the *file* has reached the end of
@@ -158,6 +179,24 @@ const char * reason_text(uint8_t reason) {
 } // namespace
 
 SmokeTest_Service smoke_test_service;
+
+// Piecewise linear frequency: 20 -> 28 Hz in the first sixth, 28 -> 38 Hz in the middle two thirds,
+// 38 -> 50 Hz in the last sixth. Only a few calls per audio block, so double is affordable.
+uint32_t smoke_chirp_phase(uint32_t sample, uint32_t length, uint32_t rate) {
+    const double n = length, x = min(sample, length);
+    double p;                          // phase in turns, times the sample rate
+    if (x * 6 < n) {
+        p = x * (20.0 + 24.0 * x / n);
+    } else if (x * 6 < n * 5) {
+        const double s = x - n / 6;
+        p = 4.0 * n + s * (28.0 + 7.5 * s / n);
+    } else {
+        const double s = x - n * 5 / 6;
+        p = 26.0 * n + s * (38.0 + 36.0 * s / n);
+    }
+    p /= rate;
+    return (uint32_t)((p - (double)(uint32_t)p) * 4294967296.0);
+}
 
 void SmokeTest_Service::begin() {
     _service = new BLEService(smokeTestServiceUuid);
@@ -342,16 +381,15 @@ bool SmokeTest_Service::start_from_usb(uint32_t rate, uint8_t amplitude) {
 // Returns an error if the test was refused. Failures after the start are reported as STATE failed.
 uint8_t SmokeTest_Service::start_loopback(uint32_t rate, uint32_t tone, uint32_t silence_ms, uint32_t tone_ms, uint8_t gain, uint8_t amplitude, bool usb) {
     if (!rate) rate = DEFAULT_RATE;
-    if (!tone) tone = DEFAULT_TONE_HZ;
-    if (!silence_ms) silence_ms = DEFAULT_SILENCE_MS;
-    if (!tone_ms) tone_ms = DEFAULT_TONE_MS;
+    if (!silence_ms) silence_ms = tone ? DEFAULT_SILENCE_MS : DEFAULT_CHIRP_SILENCE_MS;
+    if (!tone_ms) tone_ms = tone ? DEFAULT_TONE_MS : DEFAULT_CHIRP_MS;
     if (!gain) gain = DEFAULT_GAIN;
-    if (!amplitude) amplitude = rate == 100000 ? DEFAULT_AMPLITUDE_100K : DEFAULT_AMPLITUDE;
+    if (!amplitude) amplitude = !tone ? DEFAULT_AMPLITUDE_CHIRP : rate == 100000 ? DEFAULT_AMPLITUDE_100K : DEFAULT_AMPLITUDE;
 
     if (rate > 100000 || !smoke_action_rate_valid((int)rate) || gain > 80 || amplitude > 100
-        || silence_ms < MIN_SILENCE_MS || tone_ms < MIN_TONE_MS) return ERR_PARAM;
-    // the tone must be below the Nyquist frequency of both the playback and the recording
-    if (tone < 100 || tone > min(rate, smoke_action_play_rate((int)rate)) * 45 / 100) return ERR_PARAM;
+        || silence_ms < (tone ? MIN_SILENCE_MS : MIN_CHIRP_SILENCE_MS) || tone_ms < (tone ? MIN_TONE_MS : MIN_CHIRP_MS)) return ERR_PARAM;
+    // 0 = chirp. A tone must be below the Nyquist frequency of both the playback and the recording
+    if (tone && (tone < 100 || tone > min(rate, smoke_action_play_rate((int)rate)) * 45 / 100)) return ERR_PARAM;
 
     if (loopback_active() || _job == JOB_DUMP || smoke_action_audio_busy()) return ERR_BUSY;
     cancel_transfer();
@@ -394,6 +432,7 @@ void SmokeTest_Service::stop_loopback(uint8_t state, uint8_t error) {
 
 void SmokeTest_Service::update_loopback() {
     const uint32_t now = millis();
+    const uint32_t lead_ms = _tone ? 0 : PLAY_BLOCK_SAMPLES * 1000 / smoke_action_play_rate((int)_rate);
 
     if (_job != JOB_CHECK && !smoke_action_rec_running()) {   // stopped or replaced from outside
         stop_loopback(ST_FAILED, ERR_RECORDER);
@@ -402,8 +441,8 @@ void SmokeTest_Service::update_loopback() {
 
     switch (_job) {
         case JOB_SILENCE:
-            if (now - _t_rec < _silence_ms + (REC_BLOCK_SAMPLES * 1000 + _rate - 1) / _rate) return;
-            if (!smoke_action_play_start(_tone, _amplitude / 100.0f, smoke_action_play_rate((int)_rate))) {
+            if (now - _t_rec + lead_ms < _silence_ms + (REC_BLOCK_SAMPLES * 1000 + _rate - 1) / _rate) return;
+            if (!smoke_action_play_start(_tone, _amplitude / 100.0f, smoke_action_play_rate((int)_rate), _tone_ms)) {
                 stop_loopback(ST_FAILED, ERR_PLAYER);
                 return;
             }
@@ -417,7 +456,7 @@ void SmokeTest_Service::update_loopback() {
                 stop_loopback(ST_FAILED, ERR_PLAYER);
                 return;
             }
-            if (now - _t_tone < _tone_ms) return;
+            if (now - _t_tone < _tone_ms + (_tone ? 0 : lead_ms + CHIRP_TAIL_MS)) return;
             smoke_action_play_stop();
             _t_drain = millis();
             _job = JOB_DRAIN;
@@ -470,10 +509,19 @@ uint8_t SmokeTest_Service::check_begin() {
     const auto sample = [this](uint32_t ms) { return (uint32_t)((uint64_t)ms * _rate / 1000); };
     memset(&_silent, 0, sizeof(_silent));
     memset(&_loud, 0, sizeof(_loud));
-    _silent.from = sample(SKIP_SILENCE_MS);
+    _silent.from = sample(_tone ? SKIP_SILENCE_MS : SKIP_CHIRP_SILENCE_MS);
     _silent.to = sample(_silence_ms);
-    _loud.from = sample(_silence_ms + SKIP_TONE_MS);
+    _loud.from = sample(_silence_ms + (_tone ? SKIP_TONE_MS : GUARD_MS));
     _loud.to = sample((uint32_t)_silence_ms + _tone_ms);
+    if (!_tone) {
+        const uint32_t start = _silence_ms, low_end = start + _tone_ms / 6, mid_end = start + _tone_ms * 5UL / 6;
+        // not longer than MAX_SEGMENTS: longer segments would measure less noise than the chirp has
+        set_section(_sec[SEC_SILENT], max(SKIP_CHIRP_SILENCE_MS + MAX_SEGMENTS * SEGMENT_MS, start) - MAX_SEGMENTS * SEGMENT_MS, start);
+        set_section(_sec[SEC_LOW], start + GUARD_MS, low_end - GUARD_MS);
+        set_section(_sec[SEC_MID], low_end + GUARD_MS, mid_end - GUARD_MS);
+        set_section(_sec[SEC_HIGH], mid_end + GUARD_MS, start + _tone_ms - GUARD_MS);
+        memset(&_seg, 0, sizeof(_seg));
+    }
     _pos = WAV_HEADER;
     // without a valid header there is nothing to analyse; the result is sent with bit 0 cleared
     _data_end = WAV_HEADER + (_header_ok ? (_data_bytes & ~1UL) : 0);
@@ -492,6 +540,7 @@ bool SmokeTest_Service::check_step() {
     for (uint32_t i = 0; i < count && !_nonzero; i++) _nonzero = data[i] != 0;
     accumulate(_silent, data, count, index);
     accumulate(_loud, data, count, index);
+    if (!_tone) accumulate_chirp(data, count, index);
     _pos += size;
     return true;
 }
@@ -534,6 +583,77 @@ void SmokeTest_Service::accumulate(Window & w, const int16_t * data, uint32_t co
     w.sin_sum += ss;
 }
 
+void SmokeTest_Service::set_section(Section & sec, uint32_t from_ms, uint32_t to_ms) {
+    const uint32_t ms = to_ms - from_ms;
+    memset(&sec, 0, sizeof(sec));
+    sec.segments = (uint8_t)constrain((ms + SEGMENT_MS / 2) / SEGMENT_MS, 1UL, (uint32_t)MAX_SEGMENTS);
+    sec.from = (uint32_t)((uint64_t)from_ms * _rate / 1000);
+    sec.seg_len = (uint32_t)((uint64_t)to_ms * _rate / 1000 - sec.from) / sec.segments;
+}
+
+// Correlate every segment with the nominal chirp (silent part: SILENT_REF_HZ). The sound arrives
+// with an unknown delay, which turns the phase by a different angle at every frequency, so only the
+// amplitudes of the segments are combined. (Within a segment of a tenth of the 28-38 Hz section a
+// delay of 35 ms makes a difference of 0.035 turns at every chirp length, which is negligible.)
+void SmokeTest_Service::accumulate_chirp(const int16_t * data, uint32_t count, uint32_t index) {
+    const uint32_t chirp_from = (uint32_t)((uint64_t)_silence_ms * _rate / 1000);
+    const uint32_t chirp_len = (uint32_t)((uint64_t)_tone_ms * _rate / 1000);
+
+    for (uint8_t k = 0; k < SECTIONS; k++) {
+        Section & sec = _sec[k];
+        while (sec.done < sec.segments) {
+            const uint32_t seg_from = sec.from + sec.done * sec.seg_len;
+            const uint32_t seg_to = seg_from + sec.seg_len;
+            const uint32_t from = max(seg_from, index);
+            const uint32_t to = min(seg_to, index + count);
+            if (from >= to) break;
+
+            // At most 256 samples: the frequency is constant here, the phase is exact at both ends.
+            uint32_t phase, inc;
+            if (k == SEC_SILENT) {
+                inc = (uint32_t)(((uint64_t)SILENT_REF_HZ << 32) / _rate);
+                phase = inc * from;
+            } else {
+                phase = smoke_chirp_phase(from - chirp_from, chirp_len, _rate);
+                inc = (smoke_chirp_phase(to - chirp_from, chirp_len, _rate) - phase) / (to - from);
+            }
+            const float dc = cosf((float)inc * PHASE_TO_RAD), ds = sinf((float)inc * PHASE_TO_RAD);
+            float c = cosf((float)phase * PHASE_TO_RAD), s = sinf((float)phase * PHASE_TO_RAD);
+            float re = 0, im = 0, cs = 0, ss = 0;
+            for (uint32_t i = from; i < to; i++) {
+                const int32_t x = data[i - index];
+                _seg.sum += x;
+                re += (float)x * c;
+                im += (float)x * s;
+                cs += c;
+                ss += s;
+                const float next = s * dc + c * ds;
+                c = c * dc - s * ds;
+                s = next;
+            }
+            _seg.re += re;
+            _seg.im += im;
+            _seg.cos_sum += cs;
+            _seg.sin_sum += ss;
+            if (to < seg_to) break;
+
+            const float mean = (float)_seg.sum / sec.seg_len;
+            re = _seg.re - mean * _seg.cos_sum;
+            im = _seg.im - mean * _seg.sin_sum;
+            const float amp = 2.0f * sqrtf(re * re + im * im) / sec.seg_len;
+            uint8_t at = sec.done++;
+            for (; at && sec.amp[at - 1] > amp; at--) sec.amp[at] = sec.amp[at - 1];
+            sec.amp[at] = amp;
+            memset(&_seg, 0, sizeof(_seg));
+        }
+    }
+}
+
+uint16_t SmokeTest_Service::median(const Section & sec) {
+    if (!sec.done) return 0;
+    return saturate16((sec.amp[(sec.done - 1) / 2] + sec.amp[sec.done / 2]) / 2);
+}
+
 void SmokeTest_Service::check_finish() {
     uint16_t rms[2] = {0, 0}, amp[2] = {0, 0};
     const Window * windows[2] = {&_silent, &_loud};
@@ -547,12 +667,26 @@ void SmokeTest_Service::check_finish() {
         amp[i] = saturate16(2.0 * sqrt(re * re + im * im) / w.n);
     }
 
+    if (!_tone) {
+        amp[0] = median(_sec[SEC_SILENT]);
+        amp[1] = median(_sec[SEC_MID]);
+        if (_usb) {
+            Serial.print("SMOKE chirp amplitude 20-28,28-38,38-50 Hz:");
+            for (uint8_t k = SEC_LOW; k <= SEC_HIGH; k++) {
+                Serial.print(' ');
+                Serial.print(median(_sec[k]));
+            }
+            Serial.println();
+        }
+    }
+
     const uint64_t expected = (uint64_t)_rate * (_silence_ms + _tone_ms) / 1000 * 2;
     uint8_t flags = 0;
     if (_header_ok) flags |= 1;
     if (_header_ok && (uint64_t)_data_bytes * 5 >= expected * 4) flags |= 2;
     if (_nonzero) flags |= 4;
-    if (_silent.n && _loud.n && amp[1] >= 30 && amp[1] >= 10UL * amp[0]) flags |= 8;
+    if (_silent.n && _loud.n && amp[1] >= (_tone ? MIN_AMPLITUDE : MIN_CHIRP_AMPLITUDE)
+        && amp[1] >= (_tone ? MIN_RATIO : MIN_CHIRP_RATIO) * amp[0]) flags |= 8;
 
     uint8_t msg[20];
     msg[0] = MSG_RESULT;
